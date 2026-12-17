@@ -272,6 +272,10 @@ private:
         {"detect", "log", Kind::Bool, offsetof(ca_config, detect.log), sizeof(bool), NULL, 0, 0, 0, "DET_LOG"},
 #endif
 
+        {"landing", "enabled", Kind::Bool, offsetof(ca_config, landing.enabled), sizeof(bool), NULL, 0, 0, 0, NULL},
+        {"landing", "tag_id", Kind::Int, offsetof(ca_config, landing.tag_id), sizeof(int), NULL, 0, -1, 586, NULL},
+        {"landing", "rate_hz", Kind::Uint, offsetof(ca_config, landing.rate_hz), sizeof(unsigned), NULL, 0, 1, 15, NULL},
+
 #define CAL_FIELD(K, L, I, F, N, LO, HI) {"calibration", #L "_" #F, Kind::Int, offsetof(ca_config, calibration[I].F), sizeof(int), NULL, 0, LO, HI, "CAL_" #K "_" #N},
 #define CAL_LENS(K, L, I) CAL_FIELD(K,L,I,roll,ROLL,-1000,1000) CAL_FIELD(K,L,I,tilt,TILT,-1000,1000) \
         CAL_FIELD(K,L,I,pan,PAN,-1000,1000) CAL_FIELD(K,L,I,focal,FOCAL,9000,11000) CAL_FIELD(K,L,I,id,ID,0,2147483647)
@@ -655,8 +659,10 @@ private:
         }
         if (field->kind == Kind::Bool && field->size == sizeof(bool)) {
             bool selected;
-            if (strcmp(value, "true") == 0) selected = true;
-            else if (strcmp(value, "false") == 0) selected = false;
+            // Landing's INI interface also accepts the documented enabled=0/1.
+            const bool landing = !strcmp(field->section,"landing") && !strcmp(field->key,"enabled");
+            if (strcmp(value, "true") == 0 || (landing && !strcmp(value,"1"))) selected = true;
+            else if (strcmp(value, "false") == 0 || (landing && !strcmp(value,"0"))) selected = false;
             else return -1;
             memcpy(destination, &selected, sizeof(selected));
             return 0;

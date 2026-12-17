@@ -652,9 +652,10 @@ def main():
         parser.add_argument(f'--codec{stream}', choices=('h264', 'h265'), default='h264')
     parser.add_argument('--fps', type=int, default=20)
     args = parser.parse_args()
-    # a synthetic scene of known landmarks, in place of terrain, for geolocation tests
-    landmarks = os.environ.get('CAMERA_GIMBAL_SITL_SCENE') == 'landmarks'
-    terrain_mode = not args.simple and not landmarks and (args.check or bool(os.environ.get('CAMERA_APP_SITL_TERRAIN')))
+    # Synthetic ground scenes replace terrain for geolocation and detector tests.
+    scene_name = os.environ.get('CAMERA_GIMBAL_SITL_SCENE')
+    synthetic = scene_name in ('landmarks', 'landingpad')
+    terrain_mode = not args.simple and not synthetic and (args.check or bool(os.environ.get('CAMERA_APP_SITL_TERRAIN')))
     dependencies(terrain_mode)
     socket.setdefaulttimeout(10)  # also bounds mp_tile's background HTTP requests
     downloads = env_int('CAMERA_GIMBAL_SITL_TILE_THREADS', 16, 1, 64)
@@ -669,7 +670,13 @@ def main():
         parser.error('invalid private connection')
     sizes = [(args.width1, args.height1), (args.width2, args.height2),
              (args.width3, args.height3), (args.width4, args.height4), (args.width5, args.height5)]
-    if landmarks:
+    if scene_name == 'landingpad':
+        if __package__:
+            from .landingpad_scene import LandingPadScene
+        else:
+            from landingpad_scene import LandingPadScene
+        scene = LandingPadScene(sizes)
+    elif scene_name == 'landmarks':
         from landmark_scene import LandmarkScene
         scene = LandmarkScene(sizes)
     else:
@@ -797,7 +804,7 @@ def main():
                         metadata = json.dumps(recorded[1], allow_nan=False, separators=(',', ':')).encode('utf-8')
                         sock.sendall(struct.pack('!II', len(raw), len(metadata)) + raw + metadata)
                 elif record.get('raw_thermal'):
-                    if not (terrain_mode or landmarks) or not record['thermal'][1]:
+                    if not (terrain_mode or synthetic) or not record['thermal'][1]:
                         raise ValueError('raw terrain requested without a thermal terrain renderer')
                     raw = scene.raw_thermal(record, valid).astype('<u2', copy=False).tobytes()
                     metadata = json.dumps(scene.thermal_metadata(record), allow_nan=False, separators=(',', ':')).encode('utf-8')

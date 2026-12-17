@@ -93,4 +93,9 @@ int ca_media_set_thermal_palette(struct ca_media *media, uint8_t palette);
 int ca_media_set_inverted(struct ca_media *media, bool inverted);
 void ca_media_close(struct ca_media *media);
 
+struct ca_landing_result;
+void ca_media_landing_update(ca_media *, ca_backend *, const ca_landing_config &);
+bool ca_media_landing_poll(ca_media *, ca_landing_result &);
+bool ca_media_landing_available(ca_media *);
+
 #endif

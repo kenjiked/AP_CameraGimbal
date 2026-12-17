@@ -36,6 +36,19 @@ int main(int argc, char **argv)
     ca_config_defaults(&config);
     assert(!config.log_disarmed);
     assert(!config.network_capture);
+    assert(!config.landing.enabled && config.landing.tag_id==-1 && config.landing.rate_hz==10);
+    const auto *landing_rate=APC_Config::find("landing","rate_hz");
+    const auto *landing_id=APC_Config::find("landing","tag_id");
+    assert(landing_rate && landing_id);
+    const auto *landing_enabled=APC_Config::find("landing","enabled");
+    assert(landing_enabled && APC_Config::validate(*landing_enabled,"1"));
+    assert(APC_Config::validate(*landing_enabled,"0"));
+    assert(!APC_Config::validate(*landing_enabled,"2"));
+    assert(APC_Config::validate(*landing_rate,"15"));
+    assert(!APC_Config::validate(*landing_rate,"16"));
+    assert(!APC_Config::validate(*landing_rate,"0"));
+    assert(APC_Config::validate(*landing_id,"-1"));
+    assert(!APC_Config::validate(*landing_id,"-2"));
     assert(strcmp(config.timezone, "GMT") == 0);
     const auto *timezone_field = APC_Config::find("general", "timezone");
     assert(timezone_field);
@@ -89,6 +102,7 @@ int main(int argc, char **argv)
     assert(fd >= 0);
     write_config(fd,
                  "# replacement config\n"
+                 "[landing]\nenabled = 1\ntag_id = 0\nrate_hz = 15\n"
                  "[general]\n"
                  "timezone = Australia/Brisbane\n"
                  "unknown_future_option = 1\n"
@@ -107,6 +121,7 @@ int main(int argc, char **argv)
                  "iso = 800\nshutter = 1/250\nmetering = spot\n"
                  "white_balance = cloudy\n");
     assert(ca_config_load(&config, path, error, sizeof(error)) == 0);
+    assert(config.landing.enabled && config.landing.tag_id==0 && config.landing.rate_hz==15);
     assert(config.video_telemetry_format == CA_VIDEO_TELEMETRY_MISB); // Missing key uses the new default.
     const size_t telemetry = (size_t)ca_config_param_find("VIDEO_META_FMT");
     assert(ca_config_param_save(&config, path, telemetry, CA_VIDEO_TELEMETRY_MISB) == 0);
