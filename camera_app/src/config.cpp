@@ -78,6 +78,7 @@ void ca_config_defaults(struct ca_config *config)
     config->survey.aim = CA_SURVEY_AIM_ROWS;
     config->landing.tag_id = -1;
     config->landing.rate_hz = 10;
+    config->landing.tag_size_mm = 0;
     config->detect.gap = 32;
     config->detect.allow = CA_DETECT_CAPPED;
     config->detect.rate_hz = 5;

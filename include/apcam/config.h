@@ -212,6 +212,7 @@ struct ca_landing_config {
     bool enabled;
     int tag_id; // -1: largest tag36h11
     unsigned rate_hz;
+    unsigned tag_size_mm; // outer edge of the black square in millimetres; 0 = unknown, distance not reported
 };
 
 struct ca_detect_config {

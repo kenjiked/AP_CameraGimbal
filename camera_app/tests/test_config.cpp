@@ -36,10 +36,15 @@ int main(int argc, char **argv)
     ca_config_defaults(&config);
     assert(!config.log_disarmed);
     assert(!config.network_capture);
-    assert(!config.landing.enabled && config.landing.tag_id==-1 && config.landing.rate_hz==10);
+    assert(!config.landing.enabled && config.landing.tag_id==-1 && config.landing.rate_hz==10 && config.landing.tag_size_mm==0);
     const auto *landing_rate=APC_Config::find("landing","rate_hz");
     const auto *landing_id=APC_Config::find("landing","tag_id");
-    assert(landing_rate && landing_id);
+    const auto *landing_size=APC_Config::find("landing","tag_size_mm");
+    assert(landing_rate && landing_id && landing_size);
+    assert(APC_Config::validate(*landing_size,"0"));
+    assert(APC_Config::validate(*landing_size,"5000"));
+    assert(!APC_Config::validate(*landing_size,"5001"));
+    assert(!APC_Config::validate(*landing_size,"-1"));
     const auto *landing_enabled=APC_Config::find("landing","enabled");
     assert(landing_enabled && APC_Config::validate(*landing_enabled,"1"));
     assert(APC_Config::validate(*landing_enabled,"0"));
@@ -102,7 +107,7 @@ int main(int argc, char **argv)
     assert(fd >= 0);
     write_config(fd,
                  "# replacement config\n"
-                 "[landing]\nenabled = 1\ntag_id = 0\nrate_hz = 15\n"
+                 "[landing]\nenabled = 1\ntag_id = 0\nrate_hz = 15\ntag_size_mm = 240\n"
                  "[general]\n"
                  "timezone = Australia/Brisbane\n"
                  "unknown_future_option = 1\n"
@@ -121,7 +126,7 @@ int main(int argc, char **argv)
                  "iso = 800\nshutter = 1/250\nmetering = spot\n"
                  "white_balance = cloudy\n");
     assert(ca_config_load(&config, path, error, sizeof(error)) == 0);
-    assert(config.landing.enabled && config.landing.tag_id==0 && config.landing.rate_hz==15);
+    assert(config.landing.enabled && config.landing.tag_id==0 && config.landing.rate_hz==15 && config.landing.tag_size_mm==240);
     assert(config.video_telemetry_format == CA_VIDEO_TELEMETRY_MISB); // Missing key uses the new default.
     const size_t telemetry = (size_t)ca_config_param_find("VIDEO_META_FMT");
     assert(ca_config_param_save(&config, path, telemetry, CA_VIDEO_TELEMETRY_MISB) == 0);
@@ -136,6 +141,7 @@ int main(int argc, char **argv)
     ca_config saved_apcg;
     ca_config_defaults(&saved_apcg);
     assert(ca_config_load(&saved_apcg, path, error, sizeof(error)) == 0);
+    assert(saved_apcg.landing.rate_hz==15 && saved_apcg.landing.tag_size_mm==240);
     assert(saved_apcg.video_telemetry_format == CA_VIDEO_TELEMETRY_APCG); // Explicit saved choice survives.
     assert(CA_VIDEO_TELEMETRY_APCG == 0 && CA_VIDEO_TELEMETRY_MISB == 1);
     assert(strcmp(config.timezone, "Australia/Brisbane") == 0);

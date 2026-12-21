@@ -275,6 +275,7 @@ private:
         {"landing", "enabled", Kind::Bool, offsetof(ca_config, landing.enabled), sizeof(bool), NULL, 0, 0, 0, NULL},
         {"landing", "tag_id", Kind::Int, offsetof(ca_config, landing.tag_id), sizeof(int), NULL, 0, -1, 586, NULL},
         {"landing", "rate_hz", Kind::Uint, offsetof(ca_config, landing.rate_hz), sizeof(unsigned), NULL, 0, 1, 15, NULL},
+        {"landing", "tag_size_mm", Kind::Uint, offsetof(ca_config, landing.tag_size_mm), sizeof(unsigned), NULL, 0, 0, 5000, NULL},
 
 #define CAL_FIELD(K, L, I, F, N, LO, HI) {"calibration", #L "_" #F, Kind::Int, offsetof(ca_config, calibration[I].F), sizeof(int), NULL, 0, LO, HI, "CAL_" #K "_" #N},
 #define CAL_LENS(K, L, I) CAL_FIELD(K,L,I,roll,ROLL,-1000,1000) CAL_FIELD(K,L,I,tilt,TILT,-1000,1000) \

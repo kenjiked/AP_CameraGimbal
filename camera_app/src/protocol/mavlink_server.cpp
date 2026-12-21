@@ -3554,7 +3554,9 @@ static void update_landing(ca_mavlink_server *s, uint64_t now)
     packet.angle_x=r.angle_x; packet.angle_y=r.angle_y;
     packet.size_x=r.size_x; packet.size_y=r.size_y;
     packet.type=LANDING_TARGET_TYPE_VISION_FIDUCIAL;
-    // distance and position_valid stay zero: ArduPilot supplies the range.
+    packet.distance=r.distance_m;
+    // Distance is reported when tag size is configured; otherwise ArduPilot needs a rangefinder.
+    // position_valid stays zero.
     mavlink_message_t message;
     mavlink_msg_landing_target_encode_status(s->system_id,s->camera_component_id,&s->encode_status,&message,&packet);
     broadcast_message(s,&message);

@@ -71,18 +71,27 @@ static void detector()
     draw(f,family,0,162,114,6);
     ca_tracking_pose p{0,-pi/2,pi/6,pi/2,true};
     ca_landing_result r;
-    assert(ca_landing_detect(d,f,p,pi/6,-1,r));
+    assert(ca_landing_detect(d,f,p,pi/6,-1,0,r));
     assert(r.tag_id==0 && r.timestamp_ms==f.timestamp_ms);
     near(r.angle_x,std::atan(.2f)); near(r.angle_y,std::atan(.15f));
     near(r.size_x,std::atan((216.f-160)/160)-std::atan((168.f-160)/160));
     near(r.size_y,std::atan((168.f-120)/160)-std::atan((120.f-120)/160));
-    assert(ca_landing_detect(d,f,p,pi/6,0,r));
-    assert(!ca_landing_detect(d,f,p,pi/6,1,r));
+    assert(r.distance_m==0);
+    // Black square is 48px wide, focal length 160px, centre offset (+32,+24).
+    assert(ca_landing_detect(d,f,p,pi/6,0,.24f,r));
+    const float expected=160.f*.24f/48*std::sqrt(1+.2f*.2f+.15f*.15f);
+    assert(r.distance_m>0 && std::abs(r.distance_m-expected)<expected*.1f);
+    const float distance=r.distance_m;
+    assert(ca_landing_detect(d,f,p,pi/6,0,.48f,r));
+    assert(std::abs(r.distance_m-2*distance)<2*distance*.01f);
+    assert(ca_landing_detect(d,f,p,pi/6,0,0,r));
+    assert(r.distance_m==0);
+    assert(!ca_landing_detect(d,f,p,pi/6,1,0,r));
     draw(f,family,1,25,25,4);
-    assert(ca_landing_detect(d,f,p,pi/6,-1,r) && r.tag_id==0);
-    assert(ca_landing_detect(d,f,p,pi/6,1,r) && r.tag_id==1);
+    assert(ca_landing_detect(d,f,p,pi/6,-1,0,r) && r.tag_id==0);
+    assert(ca_landing_detect(d,f,p,pi/6,1,0,r) && r.tag_id==1);
     std::fill_n(f.pixels,f.width*f.height,255);
-    assert(!ca_landing_detect(d,f,p,pi/6,-1,r));
+    assert(!ca_landing_detect(d,f,p,pi/6,-1,0,r));
     assert(r.timestamp_ms==0);
     ca_landing_destroy(d); tag36h11_destroy(family);
 }
@@ -119,7 +128,7 @@ static void worker()
     draw(media->image,family,0,162,114,6);
     tag36h11_destroy(family);
     APC_Landing landing;
-    ca_landing_config config{true,0,15};
+    ca_landing_config config{true,0,15,0};
     ca_landing_result r;
     // Frames flow without starting an image tracker, but no vehicle yaw means no output.
     for(unsigned i=0;i<15;++i) {

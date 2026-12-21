@@ -28,7 +28,7 @@ void APC_Landing::update(APC_Media_Backend *media, ca_backend *gimbal, float hfo
                          const ca_landing_config &config)
 {
     if(_running && (!config.enabled || media!=_media || config.tag_id!=_config.tag_id ||
-                    config.rate_hz!=_config.rate_hz)) close();
+                    config.rate_hz!=_config.rate_hz || config.tag_size_mm!=_config.tag_size_mm)) close();
     if(!config.enabled || !media || !media->tracking_available()) return;
     if(!_running) {
         if(_lock.error()) return;
@@ -71,6 +71,7 @@ bool APC_Landing::poll(ca_landing_result &result)
 void APC_Landing::run()
 {
     ca_tracking_frame frame;
+    float dbg_distance=0;
     uint64_t last=0, dbg_last=landing_ms(); unsigned dbg_frames=0, dbg_stale=0, dbg_ok=0, dbg_novalid=0;
     ca_log("landing: worker started tag_id=%d rate=%u", _config.tag_id, _config.rate_hz);
     const unsigned period=(1000+std::clamp(_config.rate_hz,1U,15U)-1)/std::clamp(_config.rate_hz,1U,15U);
@@ -85,15 +86,15 @@ void APC_Landing::run()
             ca_landing_result result;
             dbg_frames++; if(!vehicle.valid || !pose.valid) dbg_novalid++;
             ca_tracking_pose dbg_pose=pose; if(!dbg_pose.valid) { dbg_pose={0,-1.5f,0,0.95f,true}; }
-            const bool ok=ca_landing_detect(_detector,frame,dbg_pose,vehicle.valid?vehicle.yaw:0,_config.tag_id,result) && vehicle.valid && pose.valid;
-            if(ok) dbg_ok++;
+            const bool ok=ca_landing_detect(_detector,frame,dbg_pose,vehicle.valid?vehicle.yaw:0,_config.tag_id,_config.tag_size_mm*0.001f,result) && vehicle.valid && pose.valid;
+            if(ok) { dbg_ok++; dbg_distance=result.distance_m; }
             APC_LockGuard guard(_lock);
             _pending=ok; if(ok) _result=result;
         }
         else if(_media->tracking_frame(frame)) dbg_stale++;
         if(landing_ms()-dbg_last>=3000) {
-            ca_log("landing: frames=%u stale=%u raw_tags=%u c=(%.0f,%.0f) ok=%u pose_invalid=%u | updates=%u pose_ok=%u no_gimbal=%u no_vehicle=%u frame=%ux%u",
-                   dbg_frames,dbg_stale,ca_landing_dbg_raw,ca_landing_dbg_cx,ca_landing_dbg_cy,dbg_ok,dbg_novalid,dbg_updates,dbg_pose_ok,dbg_no_gimbal,dbg_no_vehicle,frame.width,frame.height);
+            ca_log("landing: frames=%u stale=%u raw_tags=%u c=(%.0f,%.0f) ok=%u pose_invalid=%u | updates=%u pose_ok=%u no_gimbal=%u no_vehicle=%u frame=%ux%u dist=%.2f",
+                   dbg_frames,dbg_stale,ca_landing_dbg_raw,ca_landing_dbg_cx,ca_landing_dbg_cy,dbg_ok,dbg_novalid,dbg_updates,dbg_pose_ok,dbg_no_gimbal,dbg_no_vehicle,frame.width,frame.height,dbg_distance);
             dbg_last=landing_ms();
         }
         const uint64_t elapsed=landing_ms()-began;

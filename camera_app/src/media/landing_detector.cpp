@@ -52,7 +52,7 @@ void ca_landing_destroy(ca_landing_detector *d)
     delete d;
 }
 bool ca_landing_detect(ca_landing_detector *d, const ca_tracking_frame &f,
-                       const ca_tracking_pose &pose, float vehicle_yaw, int id,
+                       const ca_tracking_pose &pose, float vehicle_yaw, int id, float tag_size_m,
                        ca_landing_result &result)
 {
     result={};
@@ -81,6 +81,22 @@ bool ca_landing_detect(ca_landing_detector *d, const ca_tracking_frame &f,
         const double scale=2*std::tan(pose.hfov*.5)/f.width;
         result.size_x=std::atan((right-f.width*.5)*scale)-std::atan((left-f.width*.5)*scale);
         result.size_y=std::atan((bottom-f.height*.5)*scale)-std::atan((top-f.height*.5)*scale);
+        if(tag_size_m>0) {
+            const double focal_px=(f.width*.5)/std::tan(pose.hfov*.5);
+            double edges[4];
+            for(int j=0;j<4;++j)
+                edges[j]=std::hypot(best->p[j][0]-best->p[(j+1)%4][0],
+                                    best->p[j][1]-best->p[(j+1)%4][1]);
+            std::sort(edges,edges+4);
+            const double edge_px=(edges[2]+edges[3])*.5;
+            if(edge_px>0) {
+                const double z=focal_px*tag_size_m/edge_px;
+                const double dx=(best->c[0]-f.width*.5)/focal_px;
+                const double dy=(best->c[1]-f.height*.5)/focal_px;
+                const float distance=z*std::sqrt(1+dx*dx+dy*dy);
+                if(std::isfinite(distance) && distance>0) result.distance_m=distance;
+            }
+        }
         result.timestamp_ms=f.timestamp_ms; result.tag_id=best->id; ok=true;
     }
     apriltag_detections_destroy(found);
