@@ -18,6 +18,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -28,6 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 static atomic_bool stopped;
+static atomic_bool throttled;
 static atomic_uint overlay_request, overlay_done[2];
 static atomic_int overlay_error;
 static atomic_uint overlay_sequence;
@@ -40,6 +42,40 @@ static pthread_t isp_thread;
 static int thread_started;
 static pthread_t exposure_thread;
 static bool exposure_started;
+/* Vendor HotBalance: TempHigh 80 C, TempNormal 75 C, performance/efficient
+ * 30/5 fps. Kernel thermal trips: 80/105/120 C. */
+static int THERMAL_THROTTLE_MC = 80000;
+static int THERMAL_RESUME_MC = 75000;
+static int THERMAL_STOP_MC = 95000;
+static int THERMAL_START_MAX_MC = 90000;
+static int THERMAL_THROTTLE_DIVISOR = 6;
+
+static void thermal_config(void) {
+    struct {
+        const char *name;
+        int *value;
+    } settings[] = {
+        {"Z1_THERMAL_THROTTLE_MC", &THERMAL_THROTTLE_MC},
+        {"Z1_THERMAL_RESUME_MC", &THERMAL_RESUME_MC},
+        {"Z1_THERMAL_STOP_MC", &THERMAL_STOP_MC},
+        {"Z1_THERMAL_START_MAX_MC", &THERMAL_START_MAX_MC},
+        {"Z1_THERMAL_THROTTLE_DIVISOR", &THERMAL_THROTTLE_DIVISOR},
+    };
+    for (unsigned i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
+        const char *value = getenv(settings[i].name);
+        if (!value || !*value)
+            continue;
+        char *end;
+        errno = 0;
+        long parsed = strtol(value, &end, 10);
+        if (!errno && end != value && !*end && parsed > 0 && parsed <= INT_MAX)
+            *settings[i].value = (int)parsed;
+    }
+    printf("thermal config THERMAL_THROTTLE_MC=%d THERMAL_RESUME_MC=%d "
+           "THERMAL_STOP_MC=%d THERMAL_START_MAX_MC=%d THERMAL_THROTTLE_DIVISOR=%d\n",
+           THERMAL_THROTTLE_MC, THERMAL_RESUME_MC, THERMAL_STOP_MC,
+           THERMAL_START_MAX_MC, THERMAL_THROTTLE_DIVISOR);
+}
 static uint64_t mono_ms(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -331,10 +367,25 @@ static void *encode(void *opaque) {
     int r;
     struct overlay_cache cross= {};
     uint64_t deadline = framed ? UINT64_MAX : mono_ms() + 15000, first_pts = 0;
+    uint64_t source_frames = 0;
+    int t = 999999;
     while (worker->frames < worker->limit && !stopped && mono_ms() < deadline) {
-        if (temp() >= 75000) {
-            puts("thermal stop");
-            goto failed;
+        if (source_frames % 30 == 0) {
+            t = temp();
+            if (t == 999999 || t >= THERMAL_STOP_MC) {
+                printf("thermal stop temp=%d\n", t);
+                puts("thermal stop");
+                goto failed;
+            }
+            if (framed && c == 0) {
+                if (!atomic_load(&throttled) && t >= THERMAL_THROTTLE_MC) {
+                    atomic_store(&throttled, true);
+                    printf("thermal throttle on temp=%d\n", t);
+                } else if (atomic_load(&throttled) && t <= THERMAL_RESUME_MC) {
+                    atomic_store(&throttled, false);
+                    printf("thermal throttle off temp=%d\n", t);
+                }
+            }
         }
         unsigned vin = c ? 0 : 1, w = c ? 3840 : 1920, h = c ? 2160 : 1080;
         union {
@@ -346,6 +397,13 @@ static void *encode(void *opaque) {
         if (r) {
             printf("GetYuvFrame vin=%u r=%08x\n", vin, r);
             goto failed;
+        }
+        uint64_t source_frame = source_frames++;
+        if (framed && atomic_load(&throttled) && source_frame % THERMAL_THROTTLE_DIVISOR) {
+            if (c == 0) read_overlay_request();
+            if (call("AX_VIN_ReleaseYuvFrame", 0, vin, (uintptr_t)&f, 0))
+                goto failed;
+            continue;
         }
         AX_VIDEO_FRAME_S *v = &f.info.tFrameInfo.stVFrame;
         if (!worker->frames)
@@ -401,7 +459,7 @@ static void *encode(void *opaque) {
         worker->bytes += n;
         if (worker->frames % 30 == 0)
             printf("stream=%u frames=%u bytes=%zu temp=%d pts_span_us=%llu\n", c, worker->frames,
-                   worker->bytes, temp(), (unsigned long long)(pts - first_pts));
+                   worker->bytes, t, (unsigned long long)(pts - first_pts));
     }
     ca_overlay_free(cross.bits);
     return NULL;
@@ -419,6 +477,7 @@ static int sensor_orientation(void **sensor, bool inverted)
     return result;
 }
 int main(int argc, char **argv) {
+    thermal_config();
     bool inverted = false, no4k = false;
     bool valid_args = argc >= 3;
     for (int i = 3; i < argc; i++) {
@@ -454,8 +513,9 @@ int main(int argc, char **argv) {
         if (framed)
             setbuf(out[c], NULL);
     }
-    if (temp() >= 70000) {
-        fprintf(stderr, "too hot or sensor unavailable\n");
+    int start_temp = temp();
+    if (start_temp == 999999 || start_temp >= THERMAL_START_MAX_MC) {
+        fprintf(stderr, "too hot or sensor unavailable temp=%d\n", start_temp);
         return 2;
     }
     if (exclusive_owner())
