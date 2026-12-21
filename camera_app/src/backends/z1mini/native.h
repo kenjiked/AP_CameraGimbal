@@ -47,5 +47,5 @@ typedef int (*ca_z1_native_run_fn)(const atomic_bool *, ca_z1_native_frame_fn, v
 int ca_z1_native_receive(const char *helper, const atomic_bool *stop,
                          ca_z1_native_frame_fn publish, ca_z1_native_exposure_fn exposure, void *opaque,
                          struct ca_z1_overlay_control *overlay, bool inverted,
-                         ca_z1_native_tracking_fn tracking=nullptr);
+                         ca_z1_native_tracking_fn tracking=nullptr, bool record_4k=true);
 #endif

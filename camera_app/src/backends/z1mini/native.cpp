@@ -32,7 +32,8 @@ static int receive_exact(int fd, void *data, size_t size, const atomic_bool *sto
 
 int ca_z1_native_receive(const char *helper, const atomic_bool *stop,
                          ca_z1_native_frame_fn publish, ca_z1_native_exposure_fn exposure, void *opaque,
-                         struct ca_z1_overlay_control *overlay, bool inverted, ca_z1_native_tracking_fn tracking)
+                         struct ca_z1_overlay_control *overlay, bool inverted, ca_z1_native_tracking_fn tracking,
+                         bool record_4k)
 {
     int sockets[2];
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets)) return -1;
@@ -52,8 +53,12 @@ int ca_z1_native_receive(const char *helper, const atomic_bool *stop,
         for (int fd = 4; fd < max_fd; fd++) close(fd);
         /* An older helper rejects this extra argument, rather than silently
          * delivering upright frames for an inverted mount. */
-        if (inverted) execl(helper, helper, "fd:3", "0", "--inverted", (char *)NULL);
-        else execl(helper, helper, "fd:3", "0", (char *)NULL);
+        char *args[6] = {(char *)helper, (char *)"fd:3", (char *)"0", NULL};
+        unsigned nargs = 3;
+        if (inverted) args[nargs++] = (char *)"--inverted";
+        if (!record_4k) args[nargs++] = (char *)"--no-4k";
+        args[nargs] = NULL;
+        execv(helper, args);
         _exit(127);
     }
     close(sockets[1]);

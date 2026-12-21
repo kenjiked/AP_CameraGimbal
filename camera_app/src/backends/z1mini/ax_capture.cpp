@@ -419,12 +419,19 @@ static int sensor_orientation(void **sensor, bool inverted)
     return result;
 }
 int main(int argc, char **argv) {
-    if ((argc != 3 && argc != 4) || (argc == 4 && strcmp(argv[3], "--inverted"))) {
-        fprintf(stderr, "usage: %s {fd:3 0 | output-prefix frame-count} [--inverted]\n", argv[0]);
+    bool inverted = false, no4k = false;
+    bool valid_args = argc >= 3;
+    for (int i = 3; i < argc; i++) {
+        if (!strcmp(argv[i], "--inverted")) inverted = true;
+        else if (!strcmp(argv[i], "--no-4k")) no4k = true;
+        else valid_args = false;
+    }
+    if (!valid_args) {
+        fprintf(stderr, "usage: %s {fd:3 0 | output-prefix frame-count} [--inverted] [--no-4k]\n", argv[0]);
         return 2;
     }
-    bool inverted = argc == 4;
     bool framed = !strcmp(argv[1], "fd:3");
+    unsigned nchan = (framed && no4k) ? 1 : 2;
     unsigned limit = (unsigned)atoi(argv[2]);
     if (!limit && framed)
         limit = ~0U;
@@ -548,7 +555,8 @@ int main(int argc, char **argv) {
 
     AX_VENC_MOD_ATTR_S mod = {.enVencType = VENC_VIDEO_ENCODER};
     CALL(AX_VENC_Init, &mod, 0, 0, 0);
-    for (unsigned c = 0; c < 2; c++) {
+    printf("channels=%u (4K encoder %s)\n", nchan, nchan == 2 ? "on" : "off");
+    for (unsigned c = 0; c < nchan; c++) {
         unsigned w = c ? 3840 : 1920, h = c ? 2160 : 1080;
         AX_VENC_CHN_ATTR_S attr = {};
         attr.stVencAttr.enType = PT_H264;
@@ -592,7 +600,7 @@ int main(int argc, char **argv) {
     struct encoder_worker workers[2] = {};
     pthread_t encoders[2];
     unsigned started = 0;
-    for (unsigned c = 0; c < 2; c++) {
+    for (unsigned c = 0; c < nchan; c++) {
         workers[c] =
             (struct encoder_worker){.channel = c, .limit = limit, .out = out[c], .framed = framed};
         if (pthread_create(&encoders[c], NULL, encode, &workers[c])) {
@@ -601,16 +609,15 @@ int main(int argc, char **argv) {
         }
         started++;
     }
-    for (unsigned c = 0; c < started; c++)
+    bool failed = false, complete = true;
+    for (unsigned c = 0; c < started && c < nchan; c++) {
         pthread_join(encoders[c], NULL);
-    for (unsigned c = 0; c < 2; c++) {
         frames[c] = workers[c].frames;
         bytes[c] = workers[c].bytes;
+        failed = failed || workers[c].failed;
+        complete = complete && frames[c] == limit;
     }
-    result = started == 2 && !workers[0].failed && !workers[1].failed &&
-                     ((frames[0] == limit && frames[1] == limit) || (framed && stopped))
-                 ? 0
-                 : 1;
+    result = started == nchan && !failed && (complete || (framed && stopped)) ? 0 : 1;
 
     }
 cleanup:

@@ -166,7 +166,7 @@ static void *receiver(void *opaque)
             [](void *opaque,const ca_tracking_frame &frame) {
                 auto *m=static_cast<APC_Media_Z1Mini_State *>(opaque);
                 pthread_mutex_lock(&m->lock); m->tracking=frame; pthread_mutex_unlock(&m->lock);
-            });
+            }, m->config.settings.recording_resolution == CA_VIDEO_2160P);
         ca_log("Z1 native AX capture stopped result=%d", result);
         atomic_store(&m->ready, false);
         pthread_mutex_lock(&m->lock);
