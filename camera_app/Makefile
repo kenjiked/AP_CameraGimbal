@@ -1378,7 +1378,7 @@ dropbox-test: tests/test_dropbox
 test: dropbox-test
 
 # Optional AprilRobotics v3.4.3 (BSD-2): C detector + tag36h11 only.
-# No cross compiler flags, firmware sources, or dependency downloads are changed.
+# Firmware support is opt-in for Z1-Mini; host objects remain separate.
 HOST_CC ?= cc
 LANDING_CORE := src/media/landing_detector.cpp
 LANDING_TEST_FLAGS := -O2 -std=gnu++17 -Wall -Wextra -Werror -Iinclude -I../include $(APCAM_CPPFLAGS)
@@ -1434,3 +1434,28 @@ endif
 endif
 
 -include $(SITL_OBJDIR)/c/src/media/landing.d $(SITL_OBJDIR)/c/src/media/landing_detector.d
+
+# Z1-Mini firmware uses the same detector sources, never the host C objects.
+ifeq ($(CAMERA_BACKEND),z1mini)
+Z1MINI_LANDING_STAMP := build/z1mini/landing-mode
+$(Z1MINI_LANDING_STAMP): FORCE
+	mkdir -p $(@D)
+	@printf '%s\n' '$(if $(strip $(APRILTAG_ROOT)),$(abspath $(APRILTAG_ROOT)),disabled)' > $@.tmp
+	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv $@.tmp $@
+
+ifneq ($(strip $(APRILTAG_ROOT)),)
+Z1MINI_APRILTAG_OBJECTS := $(addprefix build/z1mini/apriltag/,$(APRILTAG_SOURCES:.c=.o))
+Z1MINI_LANDING_OBJECTS := build/z1mini/c/src/media/landing.o build/z1mini/c/src/media/landing_detector.o
+OBJECTS += $(Z1MINI_LANDING_OBJECTS) $(Z1MINI_APRILTAG_OBJECTS)
+$(TARGET): $(Z1MINI_LANDING_OBJECTS) $(Z1MINI_APRILTAG_OBJECTS)
+# APC_Media's layout depends on this flag, so keep all application users consistent.
+$(filter build/z1mini/c/%.o,$(OBJECTS)): CPPFLAGS += $(APRILTAG_FLAGS)
+build/z1mini/apriltag/%.o: $(APRILTAG_ROOT)/%.c $(Z1MINI_LANDING_STAMP)
+	mkdir -p $(@D)
+	$(CC) $(filter -m% --sysroot=% -isysroot%,$(APP_CXXFLAGS)) -O2 -std=gnu11 -D_DEFAULT_SOURCE -I$(APRILTAG_ROOT) $(DEPFLAGS) -c $< -o $@
+-include $(Z1MINI_APRILTAG_OBJECTS:.o=.d) $(Z1MINI_LANDING_OBJECTS:.o=.d)
+endif
+# Rebuild on enable/disable or a dependency-root change, including a switch back.
+$(filter build/z1mini/c/%.o,$(OBJECTS)): $(Z1MINI_LANDING_STAMP)
+$(TARGET): $(Z1MINI_LANDING_STAMP)
+endif
