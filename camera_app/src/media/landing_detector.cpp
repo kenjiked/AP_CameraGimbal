@@ -29,6 +29,7 @@ extern "C" {
 #include "tag36h11.h"
 }
 #include <new>
+unsigned ca_landing_dbg_raw=0; float ca_landing_dbg_cx=0, ca_landing_dbg_cy=0; // DEBUG
 struct ca_landing_detector {
     apriltag_family_t *family=nullptr;
     apriltag_detector_t *detector=nullptr;
@@ -68,6 +69,7 @@ bool ca_landing_detect(ca_landing_detector *d, const ca_tracking_frame &f,
         for(int j=0;j<4;++j) area+=tag->p[j][0]*tag->p[(j+1)%4][1]-tag->p[j][1]*tag->p[(j+1)%4][0];
         if(std::abs(area)>largest) { largest=std::abs(area); best=tag; }
     }
+    if(best) { ca_landing_dbg_raw++; ca_landing_dbg_cx=best->c[0]; ca_landing_dbg_cy=best->c[1]; } // DEBUG
     bool ok=false;
     if(best && ca_landing_project(best->c[0],best->c[1],f.width,f.height,pose,vehicle_yaw,
                                  result.angle_x,result.angle_y)) {

@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <unistd.h>
+#include "camera_app/log.h"
+extern unsigned ca_landing_dbg_raw; extern float ca_landing_dbg_cx, ca_landing_dbg_cy; // DEBUG
+static unsigned dbg_updates, dbg_pose_ok, dbg_no_gimbal, dbg_no_vehicle;
 
 static uint64_t landing_ms()
 {
@@ -39,13 +42,17 @@ void APC_Landing::update(APC_Media_Backend *media, ca_backend *gimbal, float hfo
     }
     const uint64_t now=landing_ms();
     if(now-_pose_ms<50) return;
-    _pose_ms=now;
+    _pose_ms=now; dbg_updates++;
     ca_gimbal_attitude a{};
     ca_metadata m{}; ca_metadata_snapshot(&m);
     (void)ca_backend_request_gimbal_attitude(gimbal);
-    if(!ca_backend_gimbal_attitude(gimbal,&a) || now<a.timestamp_ms || now-a.timestamp_ms>=250 ||
-       !m.have_vehicle_attitude || m.vehicle_attitude_age_ms>=250 ||
-       !std::isfinite(m.vehicle_yaw_rad) || !std::isfinite(m.vehicle_yaw_rate_rad_s)) return;
+    const bool gimbal_ok=ca_backend_gimbal_attitude(gimbal,&a) && now>=a.timestamp_ms && now-a.timestamp_ms<250;
+    const bool vehicle_ok=m.have_vehicle_attitude && m.vehicle_attitude_age_ms<250 &&
+       std::isfinite(m.vehicle_yaw_rad) && std::isfinite(m.vehicle_yaw_rate_rad_s);
+    if(!gimbal_ok) dbg_no_gimbal++;
+    if(!vehicle_ok) dbg_no_vehicle++;
+    if(!gimbal_ok || !vehicle_ok) return;
+    dbg_pose_ok++;
     const float vehicle=m.vehicle_yaw_rad+m.vehicle_yaw_rate_rad_s*
         (int64_t(a.timestamp_ms)-int64_t(now)+m.vehicle_attitude_age_ms)*.001f;
     ca_tracking_pose p{a.roll_rad,a.pitch_rad,a.yaw_rad+vehicle,hfov*.01745329252f,true};
@@ -64,7 +71,8 @@ bool APC_Landing::poll(ca_landing_result &result)
 void APC_Landing::run()
 {
     ca_tracking_frame frame;
-    uint64_t last=0;
+    uint64_t last=0, dbg_last=landing_ms(); unsigned dbg_frames=0, dbg_stale=0, dbg_ok=0, dbg_novalid=0;
+    ca_log("landing: worker started tag_id=%d rate=%u", _config.tag_id, _config.rate_hz);
     const unsigned period=(1000+std::clamp(_config.rate_hz,1U,15U)-1)/std::clamp(_config.rate_hz,1U,15U);
     for(;;) {
         { APC_LockGuard guard(_lock); if(_quit) return; }
@@ -75,9 +83,18 @@ void APC_Landing::run()
             { APC_LockGuard guard(_lock); pose=_poses.at(frame.timestamp_ms); vehicle=_vehicle.at(frame.timestamp_ms); }
             last=frame.timestamp_ms;
             ca_landing_result result;
-            const bool ok=vehicle.valid && ca_landing_detect(_detector,frame,pose,vehicle.yaw,_config.tag_id,result);
+            dbg_frames++; if(!vehicle.valid || !pose.valid) dbg_novalid++;
+            ca_tracking_pose dbg_pose=pose; if(!dbg_pose.valid) { dbg_pose={0,-1.5f,0,0.95f,true}; }
+            const bool ok=ca_landing_detect(_detector,frame,dbg_pose,vehicle.valid?vehicle.yaw:0,_config.tag_id,result) && vehicle.valid && pose.valid;
+            if(ok) dbg_ok++;
             APC_LockGuard guard(_lock);
             _pending=ok; if(ok) _result=result;
+        }
+        else if(_media->tracking_frame(frame)) dbg_stale++;
+        if(landing_ms()-dbg_last>=3000) {
+            ca_log("landing: frames=%u stale=%u raw_tags=%u c=(%.0f,%.0f) ok=%u pose_invalid=%u | updates=%u pose_ok=%u no_gimbal=%u no_vehicle=%u frame=%ux%u",
+                   dbg_frames,dbg_stale,ca_landing_dbg_raw,ca_landing_dbg_cx,ca_landing_dbg_cy,dbg_ok,dbg_novalid,dbg_updates,dbg_pose_ok,dbg_no_gimbal,dbg_no_vehicle,frame.width,frame.height);
+            dbg_last=landing_ms();
         }
         const uint64_t elapsed=landing_ms()-began;
         if(elapsed<period) usleep((period-elapsed)*1000);
