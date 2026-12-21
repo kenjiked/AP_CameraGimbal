@@ -399,12 +399,6 @@ static void *encode(void *opaque) {
             goto failed;
         }
         uint64_t source_frame = source_frames++;
-        if (framed && atomic_load(&throttled) && source_frame % THERMAL_THROTTLE_DIVISOR) {
-            if (c == 0) read_overlay_request();
-            if (call("AX_VIN_ReleaseYuvFrame", 0, vin, (uintptr_t)&f, 0))
-                goto failed;
-            continue;
-        }
         AX_VIDEO_FRAME_S *v = &f.info.tFrameInfo.stVFrame;
         if (!worker->frames)
             printf("YUV vin=%u %ux%u stride=%u size=%u\n", vin, v->u32Width, v->u32Height,
@@ -413,8 +407,17 @@ static void *encode(void *opaque) {
             call("AX_VIN_ReleaseYuvFrame", 0, vin, (uintptr_t)&f, 0);
             goto failed;
         }
+        /* Tracking and landing detection need fresh frames (they discard
+         * images older than 250 ms), so the low-resolution luma copy keeps
+         * its full 15 Hz rate while the encoder is thermally throttled. */
+        if (framed && c == 0 && source_frame % 2 == 0) publish_tracking_luma(v, worker->out);
+        if (framed && atomic_load(&throttled) && source_frame % THERMAL_THROTTLE_DIVISOR) {
+            if (c == 0) read_overlay_request();
+            if (call("AX_VIN_ReleaseYuvFrame", 0, vin, (uintptr_t)&f, 0))
+                goto failed;
+            continue;
+        }
         if (framed) {
-            if(c==0 && worker->frames%2==0) publish_tracking_luma(v,worker->out);
             if (c==0) read_overlay_request();
             overlay_frame(c,v,worker->out,&cross);
         }
